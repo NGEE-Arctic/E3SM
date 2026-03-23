@@ -86,7 +86,7 @@ module controlMod
                         do_budgets, budget_inst, budget_daily, budget_month, &
                         budget_ann, budget_ltann, budget_ltend, &
                         use_lnd_rof_two_way, use_ocn_lnd_one_way, &
-                        use_modified_infil, use_polygonal_tundra, use_arctic_init, &
+                        use_modified_infil, use_polygonal_tundra, unified_polygonal_tundra, use_arctic_init, &
                         iundef, nsrest, rundef, scmlat, scmlon, single_column, &
                         source, version, rpntdir, rpntfil, nlfilename_in, &
                         finidat_interp_source, finidat_interp_dest, caseid, ctitle, &
@@ -424,7 +424,7 @@ contains
 
    ! NGEE Arctic options
    namelist /elm_inparm/ &
-         use_polygonal_tundra, use_arctic_init, soil_thermal_conductivity_model
+         use_polygonal_tundra, unified_polygonal_tundra, use_arctic_init, soil_thermal_conductivity_model
     ! ----------------------------------------------------------------------
     ! Default values
     ! ----------------------------------------------------------------------
@@ -1133,6 +1133,7 @@ contains
 
     !NGEE Arctic options
     call mpi_bcast (use_polygonal_tundra, 1, MPI_LOGICAL, 0, mpicom, ier)
+    call mpi_bcast (unified_polygonal_tundra, 1, MPI_LOGICAL, 0, mpicom, ier)
     call mpi_bcast (use_arctic_init, 1, MPI_LOGICAL, 0, mpicom, ier)
     call mpi_bcast (soil_thermal_conductivity_model, len(soil_thermal_conductivity_model), MPI_CHARACTER, 0, mpicom, ier)
 
