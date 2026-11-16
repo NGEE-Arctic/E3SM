@@ -13,7 +13,7 @@ module initGridCellsMod
   use spmdMod        , only : masterproc,iam
   use abortutils     , only : endrun
   use elm_varctl     , only : iulog
-  use elm_varctl     , only : use_fates, use_fates_sp, use_polygonal_tundra, unified_polygonal_tundra
+  use elm_varctl     , only : use_fates, use_fates_sp, use_polygonal_tundra
   use elm_varcon     , only : namep, namec, namel, nameg
   use decompMod      , only : bounds_type, ldecomp
   use GridcellType   , only : grc_pp
@@ -341,7 +341,7 @@ contains
     use elm_varsur, only : wt_lunit, wt_nat_patch, wt_polygon
     use subgridMod, only : subgrid_get_topounitinfo
     use elm_varpar, only : numpft, maxpatch_pft, numcft, natpft_lb, natpft_ub, natpft_size
-    use landunit_varcon, only: istpolygon, max_non_poly_lunit, max_lunit
+    use landunit_varcon, only: istlowcenpoly, istflatcenpoly, isthighcenpoly, istunifiedpoly, max_non_poly_lunit
     !
     ! !ARGUMENTS:    
     integer , intent(in)    :: ltype             ! landunit type
@@ -404,9 +404,7 @@ contains
        ! add polygonal landunits and columns if feature turned on
        ! continue to assume one column per landunit.
        if (use_polygonal_tundra) then
-         ! loop over polygon types:
-         if (unified_polygonal_tundra) then
-           do z = istlowcenpoly,istunifiedpoly
+         do z = istpolygon
             ! get new weight for wttopounit:
             wtpoly2lndunit = wt_lunit(gi, topo_ind, z) 
             call add_polygon_landunit(li=li, ti=ti, ltype=ltype, wttopounit=wtpoly2lndunit, polytype = z - max_non_poly_lunit)
@@ -422,7 +420,6 @@ contains
             end do
          end do
        end if
-    endif
 
   end subroutine set_landunit_veg_compete
   
