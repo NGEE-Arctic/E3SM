@@ -420,6 +420,7 @@ contains
             end do
          end do
        end if
+    endif
 
   end subroutine set_landunit_veg_compete
   
