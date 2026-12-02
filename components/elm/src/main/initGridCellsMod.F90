@@ -13,7 +13,7 @@ module initGridCellsMod
   use spmdMod        , only : masterproc,iam
   use abortutils     , only : endrun
   use elm_varctl     , only : iulog
-  use elm_varctl     , only : use_fates, use_fates_sp, use_polygonal_tundra
+  use elm_varctl     , only : use_fates, use_fates_sp, use_polygonal_tundra, unified_polygonal_tundra
   use elm_varcon     , only : namep, namec, namel, nameg
   use decompMod      , only : bounds_type, ldecomp
   use GridcellType   , only : grc_pp
@@ -341,7 +341,7 @@ contains
     use elm_varsur, only : wt_lunit, wt_nat_patch, wt_polygon
     use subgridMod, only : subgrid_get_topounitinfo
     use elm_varpar, only : numpft, maxpatch_pft, numcft, natpft_lb, natpft_ub, natpft_size
-    use landunit_varcon, only: istpolygon, max_non_poly_lunit, max_lunit
+    use landunit_varcon, only: istpolygon, ipolygon, max_non_poly_lunit, max_lunit
     !
     ! !ARGUMENTS:    
     integer , intent(in)    :: ltype             ! landunit type
@@ -354,7 +354,7 @@ contains
     logical , intent(in)    :: setdata           ! set info or just compute
     !
     ! !LOCAL VARIABLES:
-    integer  :: m,tgi,z                          ! index
+    integer  :: m,tgi,z,polytype                 ! index
     integer  :: npfts                            ! number of pfts in landunit
     integer  :: pitype                           ! patch itype
     real(r8) :: wtlunit2topounit                 ! landunit weight on topounit
@@ -401,25 +401,40 @@ contains
           call add_patch(pi=pi, ci=ci, ptype=m, wtcol=p_wt, is_on_soil_col=.true.)
        end do
 
-       ! add polygonal landunits and columns if feature turned on
-       ! continue to assume one column per landunit.
        if (use_polygonal_tundra) then
-         do z = istpolygon,max_lunit
-            ! get new weight for wttopounit:
-            wtpoly2lndunit = wt_lunit(gi, topo_ind, z) 
-            call add_polygon_landunit(li=li, ti=ti, ltype=ltype, wttopounit=wtpoly2lndunit, polytype = z - max_non_poly_lunit)
-            call add_column(ci=ci, li=li, ctype=1, wtlunit=1.0_r8, is_soil=.true.)
-            ! add patch:
-            do m = natpft_lb,natpft_ub
-               if(use_fates .and. .not.use_fates_sp) then
-                  p_wt = 1.0_r8/real(natpft_size,r8)
-               else
-                  p_wt = wt_nat_patch(gi,topo_ind,m)
-               end if
-               call add_patch(pi=pi, ci=ci, ptype=m, wtcol=p_wt, is_on_soil_col=.true.)
-            end do
-         end do
+          if (unified_polygonal_tundra) then
+             ! Unified mode: create 1 unified polygon landunit
+             z = istpolygon
+             wtpoly2lndunit = wt_lunit(gi, topo_ind, z)
+             call add_polygon_landunit(li=li, ti=ti, ltype=ltype, wttopounit=wtpoly2lndunit, polytype=ipolygon)
+             call add_column(ci=ci, li=li, ctype=1, wtlunit=1.0_r8, is_soil=.true.)
+             do m = natpft_lb,natpft_ub
+                if(use_fates .and. .not.use_fates_sp) then
+                   p_wt = 1.0_r8/real(natpft_size,r8)
+                else
+                   p_wt = wt_nat_patch(gi,topo_ind,m)
+                end if
+                call add_patch(pi=pi, ci=ci, ptype=m, wtcol=p_wt, is_on_soil_col=.true.)
+             end do
+          else
+             ! Non-unified mode: create 3 separate polygon landunits (HCP, FCP, LCP)
+             do polytype = 1, 3
+                z = max_non_poly_lunit + polytype
+                wtpoly2lndunit = wt_lunit(gi, topo_ind, z)
+                call add_polygon_landunit(li=li, ti=ti, ltype=ltype, wttopounit=wtpoly2lndunit, polytype=polytype)
+                call add_column(ci=ci, li=li, ctype=1, wtlunit=1.0_r8, is_soil=.true.)
+                do m = natpft_lb,natpft_ub
+                   if(use_fates .and. .not.use_fates_sp) then
+                      p_wt = 1.0_r8/real(natpft_size,r8)
+                   else
+                      p_wt = wt_nat_patch(gi,topo_ind,m)
+                   end if
+                   call add_patch(pi=pi, ci=ci, ptype=m, wtcol=p_wt, is_on_soil_col=.true.)
+                end do
+             end do
+          endif
        end if
+
     endif
 
   end subroutine set_landunit_veg_compete
