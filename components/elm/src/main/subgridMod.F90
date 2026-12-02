@@ -40,7 +40,7 @@ contains
     !
     ! !USES
     use elm_varpar  , only : natpft_size, cft_size, maxpatch_urb, maxpatch_glcmec
-    use elm_varctl  , only : create_crop_landunit, use_polygonal_tundra
+    use elm_varctl  , only : create_crop_landunit, use_polygonal_tundra, unified_polygonal_tundra
     use elm_varsur  , only : wt_lunit, urban_valid, wt_glc_mec
     use landunit_varcon  , only : istsoil, istcrop, istice, istice_mec, istdlak, istwet, &
                              isturb_tbd, isturb_hd, isturb_md
@@ -161,11 +161,21 @@ contains
 
        ! polygonal tundra
        if (use_polygonal_tundra) then
-         ilunits = ilunits + 3
-         icols = icols + 3
-         ipfts = ipfts + 3 * npfts_per_lunit
+         if (unified_polygonal_tundra) then
+           ! In unified mode, create 1 unified polygon landunit
+           ilunits = ilunits + 1
+           icols = icols + 1
+           ipfts = ipfts + npfts_per_lunit
+         else
+           ! In non-unified mode, create 3 separate polygon landunits
+           ilunits = ilunits + 3
+           icols = icols + 3
+           ipfts = ipfts + 3 * npfts_per_lunit
+         endif
          ! if (present(nveg)) nveg = nveg + 3 * npfts_per_lunit
        endif
+
+
        ! -------------------------------------------------------------------------
        ! Set urban landunits
        ! -------------------------------------------------------------------------
@@ -341,7 +351,7 @@ contains
     !
     ! !USES
     use elm_varpar  , only : natpft_size, cft_size, maxpatch_urb, maxpatch_glcmec
-    use elm_varctl  , only : create_crop_landunit, use_polygonal_tundra
+    use elm_varctl  , only : create_crop_landunit, use_polygonal_tundra, unified_polygonal_tundra
     use elm_varsur  , only : wt_lunit, urban_valid, wt_glc_mec
     use landunit_varcon  , only : istsoil, istcrop, istice, istice_mec, istdlak, istwet, &
                              isturb_tbd, isturb_hd, isturb_md
@@ -435,11 +445,21 @@ contains
 
     ! polygonal tundra
     if (use_polygonal_tundra) then
-      ilunits = ilunits + 3
-      icols = icols + 3
-      ipfts = ipfts + 3 * npfts_per_lunit
+      if (unified_polygonal_tundra) then
+        ! In unified mode, create 1 unified polygon landunit
+        ilunits = ilunits + 1
+        icols = icols + 1
+        ipfts = ipfts + npfts_per_lunit
+      else
+        ! In non-unified mode, create 3 separate polygon landunits
+        ilunits = ilunits + 3
+        icols = icols + 3
+        ipfts = ipfts + 3 * npfts_per_lunit
+      endif
       ! if (present(nveg)) nveg = nveg + 3 * npfts_per_lunit
     endif
+
+
 
     ! -------------------------------------------------------------------------
     ! Set urban landunits
