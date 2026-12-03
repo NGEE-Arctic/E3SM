@@ -37,6 +37,7 @@ module surfrdMod
   public :: surfrd_topounit_data ! Read topounit physical properties
   public :: surfrd_get_topo_for_solar_rad    ! Read topography dataset for TOP solar radiation parameterization
   public :: surfrd_finetop_data  ! Read topography dataset for fineTOP parameterization
+  public :: degradation_index_surface ! Surface degradation state (gridcell, topounit)
   !
   ! !PRIVATE MEMBER FUNCTIONS:
   private :: surfrd_special             ! Read the special landunits
@@ -49,6 +50,7 @@ module surfrdMod
   ! !PRIVATE DATA MEMBERS:
   ! default multiplication factor for epsilon for error checks
   real(r8), private, parameter :: eps_fact = 2._r8
+  real(r8), pointer :: degradation_index_surface(:,:) => null()
   !-----------------------------------------------------------------------
 
 contains
@@ -1077,6 +1079,7 @@ contains
     use LandUnitType    , only : lun_pp
     use ColumnType      , only : col_pp
     use landunit_varcon , only : istsoil, istcrop, istpolygon, ipolygon
+    use, intrinsic      :: ieee_arithmetic, only : ieee_is_finite
     use pftvarcon       , only : nc3crop, nc3irrig, npcropmin
     use pftvarcon       , only : ncorn, ncornirrig, nsoybean, nsoybeanirrig
     use pftvarcon       , only : nscereal, nscerealirrig, nwcereal, nwcerealirrig
@@ -1118,31 +1121,73 @@ contains
     if (.not. readvar) call endrun( msg=' ERROR: PCT_NATVEG NOT on surfdata file'//errMsg(__FILE__, __LINE__))
     wt_lunit(begg:endg,1:max_topounits,istsoil) = arrayl(begg:endg,1:max_topounits)
 
-    if (use_polygonal_tundra) then
-      call ncd_io(ncid=ncid, varname='PCT_POLYGON', flag='read', data=arrayl, &
-         dim1name=grlnd, readvar=readvar)
-      if (.not. readvar) call endrun( msg=' ERROR: use_polygonal_tundra = .true., but PCT_POLYGON NOT on surfdata file'//errMsg(__FILE__, __LINE__))
-      wt_polygon(begg:endg,1:max_topounits,ipolygon) = arrayl(begg:endg,1:max_topounits)
+    ! Polygon fractions in the surface dataset are percentages. The internal
+    ! wt_polygon array is converted to fractions below with the other weights.
+    wt_polygon(begg:endg,1:max_topounits,:) = 0._r8
 
-      call ncd_io(ncid=ncid, varname='DEGRADATION_INDEX', flag='read', data=arrayl, &
-         dim1name=grlnd, readvar=readvar)
-      if (.not. readvar) call endrun( msg=' ERROR: use_polygonal_tundra = .true., but DEGRADATION_INDEX NOT on surfdata file'//errMsg(__FILE__, __LINE__))
-      
-      ! note: this allows specification of different degradation indices on topounits, 
-      ! but will need to return to this if there are still issues.
-      do g = begg, endg
-         do t = grc_pp%topi(g), grc_pp%topf(g)
-            do l = max_non_poly_lunit, max_lunit
-               do c = lun_pp%coli(l),lun_pp%colf(l)
-                  col_ws%degradation_index(c) = arrayl(g,t)
-               enddo
-            enddo
-         enddo
-      enddo
-    else
-      wt_polygon(begg:endg,1:max_topounits,ipolygon) = 0._r8
-      col_ws%degradation_index(c) = 0._r8
-    endif
+    ! Keep the surface degradation state until the column hierarchy has been
+    ! constructed. Missing DEGRADATION_INDEX is a supported, backward-
+    ! compatible case and means an undegraded initial state (DI = 0).
+    if (.not. associated(degradation_index_surface)) then
+      allocate(degradation_index_surface(begg:endg,1:max_topounits))
+    else if (lbound(degradation_index_surface,1) /= begg .or. &
+             ubound(degradation_index_surface,1) /= endg .or. &
+             size(degradation_index_surface,2) /= max_topounits) then
+      deallocate(degradation_index_surface)
+      allocate(degradation_index_surface(begg:endg,1:max_topounits))
+    end if
+    degradation_index_surface(:,:) = 0._r8
+
+    if (use_polygonal_tundra) then
+      wt_lunit(begg:endg,1:max_topounits,max_non_poly_lunit+1:max_lunit) = 0._r8
+      if (.not. unified_polygonal_tundra) then
+        call endrun(msg='ERROR: use_polygonal_tundra=.true. currently requires '// &
+             'unified_polygonal_tundra=.true.'//errMsg(__FILE__, __LINE__))
+      end if
+
+      ! The supported structure has one polygon landunit containing the total
+      ! polygonal part of the natural-vegetation landunit.
+      call ncd_io(ncid=ncid, varname='PCT_POLYGON', flag='read', data=arrayl, &
+           dim1name=grlnd, readvar=readvar)
+      if (.not. readvar) then
+        call endrun(msg='ERROR: unified polygon mode requires PCT_POLYGON on '// &
+             'the surface dataset'//errMsg(__FILE__, __LINE__))
+      end if
+      wt_polygon(begg:endg,1:max_topounits,ipolygon) = &
+           arrayl(begg:endg,1:max_topounits)
+
+      ! DEGRADATION_INDEX is dimensionless and, when supplied, must use the
+      ! model convention 0 <= DI <= 1. Do not infer or convert percent input.
+      call ncd_io(ncid=ncid, varname='DEGRADATION_INDEX', flag='read', &
+           data=degradation_index_surface, dim1name=grlnd, readvar=readvar)
+      if (.not. readvar) then
+        degradation_index_surface(:,:) = 0._r8
+        if (masterproc) then
+          write(iulog,*) 'WARNING: DEGRADATION_INDEX is not on the surface dataset; ', &
+               'initializing unified polygon degradation index to 0.'
+        end if
+      else
+        do nl = begg,endg
+          do t = 1,max_topounits
+            if (wt_polygon(nl,t,ipolygon) > 0._r8) then
+              if (.not. ieee_is_finite(degradation_index_surface(nl,t))) then
+                call endrun(msg='ERROR: non-finite DEGRADATION_INDEX on polygon area'// &
+                     errMsg(__FILE__, __LINE__))
+              end if
+              if (degradation_index_surface(nl,t) < -1.e-12_r8 .or. &
+                  degradation_index_surface(nl,t) > 1._r8 + 1.e-12_r8) then
+                call endrun(msg='ERROR: DEGRADATION_INDEX must be between 0 and 1'// &
+                     errMsg(__FILE__, __LINE__))
+              end if
+              degradation_index_surface(nl,t) = min(1._r8, &
+                   max(0._r8, degradation_index_surface(nl,t)))
+            else
+              degradation_index_surface(nl,t) = 0._r8
+            end if
+          end do
+        end do
+      end if
+    end if
 
     ! add two other types
 
@@ -1297,19 +1342,30 @@ contains
     end if
 
     if (use_polygonal_tundra) then
-      ! adjust wt_lunit(:,:,istsoil) for polygonal fraction:
       do nl = begg,endg
         do t = 1,max_topounits
-          wt_lunit(nl,t,istpolygon) = wt_lunit(nl,t,istsoil) * wt_polygon(nl,t,ipolygon)
-          wt_lunit(nl,t,istsoil) = wt_lunit(nl,t,istsoil) - sum(wt_lunit(nl,t,max_non_poly_lunit+1:max_lunit))
-          ! check to make sure istsoil weight is still positive:
-          if (wt_lunit(nl,t,istsoil) .lt. 0_r8) then
-            call endrun(msg='ERROR:Polygonal tundra fraction > 100% in surface file'//&
-                                   errMsg(__FILE__, __LINE__))
+          if (wt_polygon(nl,t,ipolygon) < -1.e-12_r8 .or. &
+              wt_polygon(nl,t,ipolygon) > 1._r8 + 1.e-12_r8) then
+            call endrun(msg='ERROR: PCT_POLYGON must be between 0 and 100 percent'// &
+                 errMsg(__FILE__, __LINE__))
           end if
+          wt_polygon(nl,t,ipolygon) = min(1._r8, &
+               max(0._r8, wt_polygon(nl,t,ipolygon)))
+
+          wt_lunit(nl,t,istpolygon) = wt_lunit(nl,t,istsoil) * &
+               wt_polygon(nl,t,ipolygon)
+          wt_lunit(nl,t,istsoil) = wt_lunit(nl,t,istsoil) - &
+               wt_lunit(nl,t,istpolygon)
+
+          if (wt_lunit(nl,t,istsoil) < -1.e-12_r8) then
+            call endrun(msg='ERROR: polygon tundra fraction exceeds natural vegetation'// &
+                 errMsg(__FILE__, __LINE__))
+          end if
+          wt_lunit(nl,t,istsoil) = max(0._r8, wt_lunit(nl,t,istsoil))
         end do
       end do
     end if
+
 
   end subroutine surfrd_veg_all
 
