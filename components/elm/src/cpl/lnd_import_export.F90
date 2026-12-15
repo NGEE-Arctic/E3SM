@@ -469,9 +469,7 @@ contains
                     !metdata_fname = 'WCYCL1850S.ne30_' // trim(metvars(v)) // '_0076-0100_z' // zst(2:3) // '.nc'
                     metdata_fname = 'CBGC1850S.ne30_' // trim(metvars(v)) // '_0566-0590_z' // zst(2:3) // '.nc'
             else if (atm2lnd_vars%metsource == 6) then
-                !metdata_fname = 'ERA5_' // trim(metvars(v)) // '_1950-2025_z' // zst(2:3) // '.nc'
                 metdata_fname = 'ERA5_' // trim(metvars(v)) // '_1951-2025_z' // zst(2:3) // '.nc'
-                !metdata_fname = 'ERA5_' // trim(metvars(v)) // '.nc'
                 if (use_daymet .and. (index(metdata_type, 'daymet4') .gt. 0) ) then
                    !daymet v4 with ERA5 v2024 for NA with user-defined zone-mappings.txt
                     metdata_fname = 'Daymet_ERA5.1km_' // trim(metvars(v)) // '_z' // zst(2:3) // '.nc'

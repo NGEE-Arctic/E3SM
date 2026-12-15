@@ -402,8 +402,6 @@ contains
       !this)
       !DMR:  NOTE this assumes a no-leap calendar and equal input/model timesteps
       nstep = get_nstep()
-      !nextsw_cday = mod((nstep/(86400._r8/dtime_elm))*1.0_r8,365._r8)+1._r8
-      ! GAM the above nextsw_cday is for the current timestep
       nextsw_cday = get_curr_calday(offset=dtime_elm)
       call set_nextsw_cday( nextsw_cday )
     end if
@@ -546,8 +544,6 @@ contains
       !Calcualte next radiation calendar day (since atm model did not run to set this)
       !DMR:  NOTE this assumes a no-leap calendar and equal input/model timesteps
       nstep = get_nstep()
-      !nextsw_cday = mod((nstep/(86400._r8/dtime))*1.0_r8,365._r8)+1._r8
-      ! GAM the above nextsw_cday is for the current timestep 
       nextsw_cday = get_curr_calday(offset=dtime)
       call set_nextsw_cday( nextsw_cday )
     end if
