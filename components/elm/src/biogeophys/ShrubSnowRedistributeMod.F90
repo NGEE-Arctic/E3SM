@@ -16,10 +16,22 @@ module ShrubSnowRedistributeMod
   public :: init_shrub_snow_factors
   public :: compute_shrub_snow_factors
   public :: snow_factor_col
+  public :: is_tall_arctic_pft
 
   real(r8), allocatable :: snow_factor_col(:)
 
 contains
+
+   logical function is_tall_arctic_pft(pft)
+      integer, intent(in) :: pft
+
+      select case (pft)
+      case (3, 4, 6, 8, 9, 10)
+         is_tall_arctic_pft = .true.
+      case default
+         is_tall_arctic_pft = .false.
+      end select
+   end function is_tall_arctic_pft
 
   subroutine init_shrub_snow_factors(bounds)
     use decompMod, only : bounds_type
@@ -40,6 +52,8 @@ contains
     use ColumnType,     only : col_pp
     use VegetationType, only : veg_pp
     use elm_varctl,     only : shrub_snow_redist_alpha, iulog
+    use elm_varpar,     only : maxpatch_pft, natpft_size
+    use LandunitType,   only : lun_pp
     implicit none
 
     type(bounds_type), intent(in) :: bounds
@@ -51,12 +65,14 @@ contains
 
     integer :: t, c, p
     real(r8) :: f_shrub, f_grass, alpha
+    logical :: new_arctic_pfts, tall_col
 
     snow_factor_col_inout(bounds%begc:bounds%endc) = 1._r8
 
     if (shrub_snow_redist_alpha < 0._r8) return
 
     alpha = shrub_snow_redist_alpha
+    new_arctic_pfts = (maxpatch_pft == 14 .and. natpft_size == 14)
 
     do t = bounds%begt, bounds%endt
 
@@ -66,30 +82,57 @@ contains
        do c = bounds%begc, bounds%endc
           if (.not. col_pp%active(c)) cycle
           if (col_pp%topounit(c) /= t) cycle
-          if (col_pp%npfts(c) /= 1) cycle
+
+          if (new_arctic_pfts) then
+            if (.not. col_pp%is_soil(c)) cycle
+            if (lun_pp%ispolygon(col_pp%landunit(c))) cycle
+            if (col_pp%npfts(c) < 1) cycle
+          else
+            if (col_pp%npfts(c) /= 1) cycle
+          end if
 
           p = col_pp%pfti(c)
 
-          if (veg_pp%itype(p) == pft_boreal_shrub) then
-             f_shrub = f_shrub + col_pp%wttopounit(c)
-          else if (veg_pp%itype(p) == pft_arctic_grass) then
-             f_grass = f_grass + col_pp%wttopounit(c)
+          if (new_arctic_pfts) then
+            tall_col = is_tall_arctic_pft(veg_pp%itype(p))
+          else
+            tall_col = (veg_pp%itype(p) == pft_boreal_shrub)
+            if (.not. tall_col .and. veg_pp%itype(p) /= pft_arctic_grass) cycle
           end if
-       end do
+
+          if (tall_col) then
+            f_shrub = f_shrub + col_pp%wttopounit(c)
+          else
+            f_grass = f_grass + col_pp%wttopounit(c)
+          end if
+        end do
 
        if (f_shrub <= min_wt .or. f_grass <= min_wt) cycle
 
        do c = bounds%begc, bounds%endc
           if (.not. col_pp%active(c)) cycle
           if (col_pp%topounit(c) /= t) cycle
-          if (col_pp%npfts(c) /= 1) cycle
+          if (new_arctic_pfts) then
+            if (.not. col_pp%is_soil(c)) cycle
+            if (lun_pp%ispolygon(col_pp%landunit(c))) cycle
+            if (col_pp%npfts(c) < 1) cycle
+          else
+            if (col_pp%npfts(c) /= 1) cycle
+          end if
 
           p = col_pp%pfti(c)
 
-          if (veg_pp%itype(p) == pft_arctic_grass) then
-             snow_factor_col_inout(c) = 1._r8 - alpha
-          else if (veg_pp%itype(p) == pft_boreal_shrub) then
-             snow_factor_col_inout(c) = 1._r8 + alpha * f_grass / f_shrub
+          if (new_arctic_pfts) then
+            tall_col = is_tall_arctic_pft(veg_pp%itype(p))
+          else
+            tall_col = (veg_pp%itype(p) == pft_boreal_shrub)
+            if (.not. tall_col .and. veg_pp%itype(p) /= pft_arctic_grass) cycle
+          end if
+
+          if (tall_col) then
+            snow_factor_col_inout(c) = 1._r8 + alpha * f_grass / f_shrub
+          else
+            snow_factor_col_inout(c) = 1._r8 - alpha
           end if
        end do
 

@@ -2662,8 +2662,9 @@ contains
     ! are finalized.
     !
     ! !USES:
-    use elm_varpar, only : natpft_lb, natpft_ub, natpft_size
+    use elm_varpar, only : natpft_lb, natpft_ub, natpft_size, maxpatch_pft
     use elm_varsur, only : wt_nat_patch
+    use ShrubSnowRedistributeMod, only : is_tall_arctic_pft
     !
     ! !ARGUMENTS:
     implicit none
@@ -2686,6 +2687,9 @@ contains
     real(r8) :: f_other
     real(r8) :: p_wt
     logical  :: has_natveg
+    real(r8) :: f_tall, f_short
+    integer  :: n_tall_patches, n_short_patches
+
     !------------------------------------------------------------------------------
 
     if (shrub_snow_redist_alpha < 0._r8) return
@@ -2701,6 +2705,35 @@ contains
        enddo
 
        if (has_natveg) then
+         if (maxpatch_pft == 14 .and. natpft_size == 14) then
+            f_tall = 0._r8
+            f_short = 0._r8
+            n_tall_patches = 0
+            n_short_patches = 0
+
+            do m = natpft_lb, natpft_ub
+
+               if (is_tall_arctic_pft(m)) then
+                  f_tall = f_tall + wt_nat_patch(gi,topo_ind,m)
+                  if (wt_nat_patch(gi,topo_ind,m) > min_wt) n_tall_patches = n_tall_patches + 1
+               else
+                  f_short = f_short + wt_nat_patch(gi,topo_ind,m)
+                  if (wt_nat_patch(gi,topo_ind,m) > min_wt) n_short_patches = n_short_patches + 1
+               end if
+
+            end do
+
+            split_ncols = 0
+            if (f_tall > min_wt) split_ncols = split_ncols + 1
+            if (f_short > min_wt) split_ncols = split_ncols + 1
+
+            split_npfts = n_tall_patches + n_short_patches
+
+            ncols = ncols - 1 + split_ncols
+            npfts = npfts - natpft_size + split_npfts
+
+         else
+
 
           f_shrub = wt_nat_patch(gi, topo_ind, pft_boreal_shrub)
           f_grass = wt_nat_patch(gi, topo_ind, pft_arctic_grass)
@@ -2742,6 +2775,7 @@ contains
           ncols = ncols - 1 + split_ncols
           npfts = npfts - natpft_size + split_npfts
 
+         endif
        endif
     enddo
 

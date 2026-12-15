@@ -15,6 +15,7 @@ module initGridCellsMod
   use elm_varctl     , only : iulog
   use elm_varctl     , only : use_fates, use_fates_sp, use_polygonal_tundra
   use elm_varctl     , only : shrub_snow_redist_alpha !GAM
+  use ShrubSnowRedistributeMod, only : is_tall_arctic_pft !GAM
   use elm_varcon     , only : namep, namec, namel, nameg
   use decompMod      , only : bounds_type, ldecomp
   use GridcellType   , only : grc_pp
@@ -233,6 +234,9 @@ contains
 
        ! Fill in subgrid datatypes
 
+       write(iulog,*) 'GAM column count: created=', ci, ' expected=', bounds_clump%endc
+       write(iulog,*) 'GAM patch count: created=', pi, ' expected=', bounds_clump%endp
+
        call elm_ptrs_compdown(bounds_clump)
 
        ! By putting this check within the loop over clumps, we ensure that (for example)
@@ -370,6 +374,8 @@ contains
     real(r8) :: f_grass                           !GAM Arctic C3 grass fraction on natural veg landunit
     real(r8) :: f_other                           !GAM summed non-shrub/non-grass natural PFT fraction
     integer  :: n_other_patches                   !GAM number of positive-weight non-target patches
+    real(r8) :: f_tall, f_short                   !GAM tall and short fractions for Arctic PFTs
+    integer  :: group
     !------------------------------------------------------------------------
 
     ! Set decomposition properties
@@ -402,6 +408,55 @@ contains
        
       !GAM
        if (shrub_snow_redist_alpha >= 0._r8) then
+         if (maxpatch_pft == 14 .and. natpft_size == 14) then !for Arctic PFTs
+            f_tall = 0._r8
+            f_short = 0._r8
+
+            ! Sum the area fractions for both vegetation groups
+            do m = natpft_lb, natpft_ub
+               if (is_tall_arctic_pft(m)) then
+                  f_tall = f_tall + wt_nat_patch(gi,topo_ind,m)
+               else
+                  f_short = f_short + wt_nat_patch(gi,topo_ind,m)
+               end if
+            end do
+
+            ! Create one column per group
+            do group = 1, 2
+
+               if (group == 1) then
+                  p_wt = f_tall
+               else
+                  p_wt = f_short
+               end if
+
+               if (p_wt <= min_wt) cycle
+
+               call add_column(ci=ci, li=li, ctype=1, wtlunit=p_wt, is_soil=.true.)
+
+               ! Add each PFT as a patch within its assigned column
+               do m = natpft_lb, natpft_ub
+
+                  if (is_tall_arctic_pft(m) .neqv. (group == 1)) cycle
+                  if (wt_nat_patch(gi,topo_ind,m) <= min_wt) cycle
+
+                  if (group == 1) then
+                     p_wt = wt_nat_patch(gi,topo_ind,m) / f_tall
+                  else
+                     p_wt = wt_nat_patch(gi,topo_ind,m) / f_short
+                  end if
+
+                  call add_patch(pi=pi, ci=ci, ptype=m, wtcol=p_wt, is_on_soil_col=.true.)
+
+               end do
+            end do
+            
+            if (abs(f_tall + f_short - 1._r8) > 1.e-6_r8) then
+               write(iulog,*) 'ERROR: Arctic PFT weights do not sum to 1'
+               call endrun(msg='Invalid Arctic PFT weights')
+            end if
+
+         else !default PFTs
 
             f_shrub = wt_nat_patch(gi,topo_ind,pft_boreal_shrub) 
             f_grass = wt_nat_patch(gi,topo_ind,pft_arctic_grass)
@@ -435,6 +490,7 @@ contains
                   end if
                end do
             end if
+         end if
 
        else
          ! Assume one column on the landunit
