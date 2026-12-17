@@ -795,18 +795,24 @@ contains
      !
      ! !LOCAL VARIABLES:
      integer :: c,f,l,k          ! indices
+     integer :: iteration        ! polygon storage-depth bisection iteration
      real(r8):: d,fd,dfdd        ! temporary variable for frac_h2oscs iteration
      real(r8):: sigma            ! microtopography pdf sigma in mm
      real(r8):: swc              ! surface water content in m
+     real(r8):: r_x              ! polygon maximum relief (m)
+     real(r8):: gamma            ! polygon hypsometric shape parameter
+     real(r8):: x_lower,x_upper,x_mid ! bounds for d/r_x
+     real(r8):: storage_mid      ! storage at trial relative water depth (m)
+     real(r8):: storage_full     ! storage when polygon is fully inundated (m)
      real(r8):: min_h2osfc
      !-----------------------------------------------------------------------
 
      associate(                                 &
           micro_sigma  => col_pp%micro_sigma  , & ! Input:  [real(r8) (:)   ] microtopography pdf sigma (m)
 
+          degradation_index => col_ws%degradation_index , & ! Input: current polygon degradation index (0-1)
           iwp_microrel => col_ws%iwp_microrel , & ! Input:  [real(r8) (:)   ] ice wedge polygon microtopographic relief (m)
           iwp_exclvol  => col_ws%iwp_exclvol  , & ! Input:  [real(r8) (:)   ] ice wedge polygon excluded volume (m)
-          iwp_ddep     => col_ws%iwp_ddep     , & ! Input:  [real(r8) (:)   ] ice wedge polygon depression depth (m)
 
           h2osno       => col_ws%h2osno       , & ! Input:  [real(r8) (:)   ] snow water (mm H2O)
 
@@ -828,39 +834,61 @@ contains
           ! h2osfc only calculated for soil vegetated land units
           if (col_pp%is_soil(c) .or. col_pp%is_crop(c)) then
 
-             !  Use newton-raphson method to iteratively determine frac_h20sfc
-             !  based on amount of surface water storage (h2osfc) and
-             !  microtopography variability (micro_sigma) if nonpolygonal, or
-             !  amount of surface water (h2osfc) and microtopographic attributes
-             !  (iwp_microrel, iwp_exclvol) if polygonal tundra
+             ! Determine inundated fraction (frac_h2osfc) from surface-water storage (h2osfc).
+             ! For nonpolygonal columns, use Newton-Raphson inversion
+             ! based on microtopographic variability (micro_sigma).
+             ! For polygonal columns, use the current DI-dependent relief
+             ! (iwp_microrel) and excluded volume (iwp_exclvol) to invert
+             ! the polygon storage-depth curve by bounded bisection. Set
+             ! inundated fraction to one when storage exceeds the amount
+             ! needed to cover the full polygon surface.
 
              if (h2osfc(c) > min_h2osfc) then
                 ! a cutoff is needed for numerical reasons...(nonconvergence after 5 iterations)
 
                 if (lun_pp%ispolygon(l)) then
                     ! calculate water depth and inundation fraction if column is polygonal
+                    ! Invert the volume-conserving storage-depth relationship for x=d/r_x.
+                    ! Relief and excluded volume are stored on the column and
+                    ! updated together whenever DI changes.
+                    ! Recover gamma from the same geometry used for the storage relation.
                     swc = h2osfc(c)/1000_r8 ! convert to m
+                    r_x = iwp_microrel(c)
 
-                    if (swc > iwp_microrel(c) - iwp_exclvol(c)) then
-                        d = swc + iwp_exclvol(c)
+                    if (r_x <= 0._r8) then
+                       call endrun(msg='ERROR: nonpositive polygon microtopographic relief'// &
+                            errMsg(__FILE__, __LINE__))
+                    end if
+
+                    gamma = iwp_exclvol(c) / r_x
+
+                    ! At d=r_x, SWC=r_x*(1-gamma). Above this storage the
+                    ! complete polygon surface is inundated.
+                    storage_full = r_x * (1._r8 - gamma)
+                    if (swc >= storage_full) then
+                       frac_h2osfc(c) = 1._r8
                     else
-                        d = swc + iwp_exclvol(c)
-                        do k=1,10
-                            fd = (2_r8*iwp_exclvol(c) - iwp_microrel(c)) * (d/iwp_microrel(c))**3_r8 &
-                                 + (2_r8*iwp_microrel(c) - 3_r8*iwp_exclvol(c)) * (d/iwp_microrel(c))**2_r8 &
-                                 - swc
-                            dfdd = (3_r8/iwp_microrel(c)) * (2_r8*iwp_exclvol(c) - iwp_microrel(c)) * (d/iwp_microrel(c))**2_r8 &
-                                   + (2_r8/iwp_microrel(c)) * (2_r8*iwp_microrel(c) - 3_r8*iwp_exclvol(c)) * (d/iwp_microrel(c))
-                            if (dfdd < 1.0e-12_r8) then
-                              write(iulog,*) "careful! getting close to dividing by 0..."
-                            end if
-                            d = d - fd/dfdd
-                        enddo
-                    endif
+                       x_lower = 0._r8
+                       x_upper = 1._r8
 
-                    !--  update the submerged areal fraction using the new d value
-                    frac_h2osfc(c) = (3_r8/iwp_microrel(c)) * (2_r8*iwp_exclvol(c) - iwp_microrel(c)) * (d/iwp_microrel(c))**2_r8 &
-                                     + (2_r8/iwp_microrel(c)) * (2_r8*iwp_microrel(c) - 3_r8*iwp_exclvol(c)) * (d/iwp_microrel(c))
+                       ! Bisection is slower than an unguarded Newton step but
+                       ! guarantees a physical solution 0 <= d/r_x <= 1.
+                       do iteration = 1,40
+                          x_mid = 0.5_r8 * (x_lower + x_upper)
+                          storage_mid = r_x * (2._r8 - 3._r8*gamma) * x_mid**2 + &
+                               r_x * (2._r8*gamma - 1._r8) * x_mid**3
+                          if (storage_mid < swc) then
+                             x_lower = x_mid
+                          else
+                             x_upper = x_mid
+                          end if
+                       end do
+
+                       x_mid = 0.5_r8 * (x_lower + x_upper)
+                       frac_h2osfc(c) = (4._r8 - 6._r8*gamma) * x_mid + &
+                            (6._r8*gamma - 3._r8) * x_mid**2
+                       frac_h2osfc(c) = min(1._r8, max(0._r8, frac_h2osfc(c)))
+                    end if
 
                 else ! calculate water depth and inudation fraction if column is non-polygonal
                     d=0.0
