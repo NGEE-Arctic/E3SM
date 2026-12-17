@@ -20,6 +20,7 @@ module restFileMod
   use elm_varctl           , only : create_glacier_mec_landunit, iulog
   use elm_varctl           , only : use_polygonal_tundra
   use ExcessIceMod         , only : inflate_layers_from_excess_ice
+  use ExcessIceMod         , only : prescribe_excess_ice_from_surface
   use elm_varcon           , only : c13ratio, c14ratio
   use elm_varcon           , only : nameg, namet, namel, namec, namep, nameCohort
   use CH4Mod               , only : ch4_type
@@ -583,8 +584,12 @@ contains
     call col_ws%Restart (bounds, ncid, flag='read', &
          watsat_input=soilstate_vars%watsat_col(bounds%begc:bounds%endc,:))
 
-    ! After reading restart, inflate soil layer geometry to match restored excess ice
+    ! Insert a mapped surface_transient profile only after both ALT and the
+    ! column water state have been restored, then reconstruct physical layer
+    ! geometry. The restart flag prevents later recreation of melted ice.
     if (use_polygonal_tundra) then
+       call prescribe_excess_ice_from_surface(bounds, &
+            canopystate_vars%altmax_lastyear_col)
        call inflate_layers_from_excess_ice(bounds)
     end if
 

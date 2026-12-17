@@ -31,6 +31,7 @@ module GridcellType
      real(r8), pointer :: lon          (:) => null() ! longitude (radians)
      real(r8), pointer :: latdeg       (:) => null() ! latitude (degrees)
      real(r8), pointer :: londeg       (:) => null() ! longitude (degrees)
+     real(r8), pointer :: excess_ice_bulk_frac (:) => null() ! mapped excess ice fraction of total in-situ volume (0 <= F < 1)
 
      ! Starting and ending indices for all subgrid types below the gridcell level
      integer , pointer :: topi         (:) => null() ! beginning topographic unit index for each gridcell
@@ -102,6 +103,7 @@ contains
     allocate(this%lon       (begg:endg)) ; this%lon       (:) = spval
     allocate(this%latdeg    (begg:endg)) ; this%latdeg    (:) = spval
     allocate(this%londeg    (begg:endg)) ; this%londeg    (:) = spval
+    allocate(this%excess_ice_bulk_frac(begg:endg)) ; this%excess_ice_bulk_frac(:) = 0._r8
 
     allocate(this%topi      (begg:endg)) ; this%topi      (:) = ispval
     allocate(this%topf      (begg:endg)) ; this%topf      (:) = ispval
@@ -156,6 +158,7 @@ contains
     deallocate(this%lon              )
     deallocate(this%latdeg           )
     deallocate(this%londeg           )
+    deallocate(this%excess_ice_bulk_frac)
     deallocate(this%topi             )
     deallocate(this%topf             )
     deallocate(this%ntopounits       )

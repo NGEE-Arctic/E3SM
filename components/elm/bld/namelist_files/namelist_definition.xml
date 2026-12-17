@@ -2417,4 +2417,45 @@ conductivity based on soil texture and moisture content.
 <default>Default: farouki</default>
 </entry>
 
+<!-- Mapped excess-ice initialization -->
+<entry id="excess_ice_init_mode" type="char*32"
+       category="default_settings"
+       group="elm_inparm" valid_values="legacy_constant,surface_transient,none"
+       value="legacy_constant">
+Method used to initialize structural excess ice. legacy_constant preserves the historical
+0.36 ratio of excess-ice volume to reference matrix volume. surface_transient starts spinup
+without excess ice and inserts a mapped profile once at the specified transient year, using
+EXCESS_ICE_BULK_FRAC from fsurdat. none initializes no structural excess ice.
+<default>Default: legacy_constant</default>
+</entry>
+
+<entry id="prescribed_excess_ice_buffer" type="real"
+       category="default_settings"
+       group="elm_inparm" value="0.05">
+Vertical buffer in meters between baseline maximum active-layer depth and the top of prescribed excess ice
+<default>Default: 0.05</default>
+</entry>
+
+<entry id="prescribed_excess_ice_bottom" type="real"
+       category="default_settings"
+       group="elm_inparm" value="5.0">
+Maximum reference-coordinate depth in meters containing mapped excess ice. The actual bottom
+is limited by the column bedrock depth.
+<default>Default: 5.0</default>
+</entry>
+
+<entry id="prescribed_excess_ice_year" type="integer"
+       category="default_settings"
+       group="elm_inparm" value="1850">
+Model year when the transient-start excess-ice profile is prescribed
+<default>Default: 1850</default>
+</entry>
+
+<entry id="temperature_trend" type="real" category="elm_physics"
+       group="elm_inparm" valid_values="">
+Linear atmospheric temperature trend after startdate_add_temperature (K/year).
+The anomaly applied by ELM is add_temperature plus temperature_trend times
+elapsed model years since the start date.
+</entry>
+
 </namelist_definition>

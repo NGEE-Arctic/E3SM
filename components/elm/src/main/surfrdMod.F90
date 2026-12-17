@@ -7,6 +7,7 @@ module surfrdMod
   ! !USES:
 #include "shr_assert.h"
   use shr_kind_mod    , only : r8 => shr_kind_r8
+  use shr_infnan_mod  , only : isnan => shr_infnan_isnan
   use shr_log_mod     , only : errMsg => shr_log_errMsg
   use abortutils      , only : endrun
   use elm_varpar      , only : numpft, numcft
@@ -38,6 +39,7 @@ module surfrdMod
   public :: surfrd_topounit_data ! Read topounit physical properties
   public :: surfrd_get_topo_for_solar_rad    ! Read topography dataset for TOP solar radiation parameterization
   public :: surfrd_finetop_data  ! Read topography dataset for fineTOP parameterization
+  public :: surfrd_excess_ice_data ! Read mapped excess-ice fraction after gridcell allocation
   !
   ! !PRIVATE MEMBER FUNCTIONS:
   private :: surfrd_special             ! Read the special landunits
@@ -690,6 +692,98 @@ contains
     end if
 
   end subroutine surfrd_get_data
+
+  !-----------------------------------------------------------------------
+  subroutine surfrd_excess_ice_data(domain, filename)
+    !
+    ! Read prescribed excess ice after grc_pp has been allocated. This
+    ! separate read is required because the main surface-data read occurs
+    ! before the gridcell physical-properties object is available.
+    !
+    use domainMod    , only : domain_type
+    use fileutils    , only : getfil
+    use GridcellType , only : grc_pp
+    use elm_varctl   , only : use_polygonal_tundra, excess_ice_init_mode
+    !
+    implicit none
+    !
+    type(domain_type), intent(in) :: domain
+    character(len=*),  intent(in) :: filename
+    !
+    type(file_desc_t)  :: ncid
+    character(len=256) :: locfn
+    integer            :: beg, endd
+    integer            :: ni, nj, ns
+    integer            :: n
+    logical            :: isgrid2d
+    logical            :: readvar
+    !-----------------------------------------------------------------------
+
+    if (.not. use_polygonal_tundra) return
+    if (trim(excess_ice_init_mode) /= 'surface_transient') return
+
+    if (.not. associated(grc_pp%excess_ice_bulk_frac)) then
+       call endrun(msg='ERROR: grc_pp%excess_ice_bulk_frac is not allocated'// &
+            errMsg(__FILE__, __LINE__))
+    end if
+
+    beg  = domain%nbeg
+    endd = domain%nend
+
+    if (beg < lbound(grc_pp%excess_ice_bulk_frac,1) .or. &
+        endd > ubound(grc_pp%excess_ice_bulk_frac,1)) then
+       write(iulog,*) 'Allocated excess-ice bounds: ', &
+            lbound(grc_pp%excess_ice_bulk_frac,1), &
+            ubound(grc_pp%excess_ice_bulk_frac,1)
+       write(iulog,*) 'Requested surface-data bounds: ', beg, endd
+       call endrun(msg='ERROR: incompatible excess-ice gridcell bounds'// &
+            errMsg(__FILE__, __LINE__))
+    end if
+
+    if (masterproc) then
+       write(iulog,*) 'Attempting to read prescribed excess ice from ', &
+            trim(filename)
+    end if
+
+    call getfil(filename, locfn, 0)
+    call ncd_pio_openfile(ncid, trim(locfn), 0)
+    call ncd_inqfdims(ncid, isgrid2d, ni, nj, ns)
+
+    if (domain%ns /= ns) then
+       write(iulog,*) 'Surface/domain size mismatch while reading ', &
+            'EXCESS_ICE_BULK_FRAC: ', domain%ns, ns
+       call endrun(msg='ERROR: excess-ice surface grid mismatch'// &
+            errMsg(__FILE__, __LINE__))
+    end if
+
+    call ncd_io(ncid=ncid, varname='EXCESS_ICE_BULK_FRAC', &
+         flag='read', data=grc_pp%excess_ice_bulk_frac, &
+         dim1name=grlnd, readvar=readvar)
+
+    if (.not. readvar) then
+       call endrun(msg='ERROR: surface_transient excess-ice initialization '// &
+            'requires EXCESS_ICE_BULK_FRAC on fsurdat'// &
+            errMsg(__FILE__, __LINE__))
+    end if
+
+    do n = beg, endd
+       if (isnan(grc_pp%excess_ice_bulk_frac(n)) .or. &
+           grc_pp%excess_ice_bulk_frac(n) < 0._r8 .or. &
+           grc_pp%excess_ice_bulk_frac(n) >= 1._r8) then
+          write(iulog,*) 'Invalid EXCESS_ICE_BULK_FRAC at gridcell ', &
+               n, ': ', grc_pp%excess_ice_bulk_frac(n)
+          call endrun(msg='ERROR: EXCESS_ICE_BULK_FRAC must satisfy '// &
+               '0 <= F < 1'//errMsg(__FILE__, __LINE__))
+       end if
+    end do
+
+    call ncd_pio_closefile(ncid)
+
+    if (masterproc) then
+       write(iulog,*) 'Successfully read prescribed EXCESS_ICE_BULK_FRAC'
+    end if
+
+  end subroutine surfrd_excess_ice_data
 
 !-----------------------------------------------------------------------
   subroutine surfrd_special(begg, endg, ncid, ns,ntpu)

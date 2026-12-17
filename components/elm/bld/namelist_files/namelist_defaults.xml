@@ -2303,4 +2303,10 @@ this mask will have smb calculated over the entire global land surface
 <prohibit_subsidence>.false.</prohibit_subsidence>;
 <use_arctic_init>.false.</use_arctic_init>;
 
+<!-- Mapped excess-ice initialization -->
+<excess_ice_init_mode>legacy_constant</excess_ice_init_mode>;
+<prescribed_excess_ice_buffer>0.05</prescribed_excess_ice_buffer>;
+<prescribed_excess_ice_bottom>5.0</prescribed_excess_ice_bottom>;
+<prescribed_excess_ice_year>1850</prescribed_excess_ice_year>;
+
 </namelist_defaults>

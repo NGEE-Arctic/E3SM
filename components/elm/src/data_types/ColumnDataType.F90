@@ -29,6 +29,7 @@ module ColumnDataType
   use elm_varctl      , only : get_carbontag, override_bgc_restart_mismatch_dump
   use elm_varctl      , only : pf_hmode, nu_com
   use elm_varctl      , only : use_extrasnowlayers, use_polygonal_tundra, unified_polygonal_tundra
+  use elm_varctl      , only : excess_ice_init_mode
   use elm_varctl      , only : use_fan
   use elm_varctl      , only : use_ocn_lnd_one_way
   use ch4varcon       , only : allowlakeprod
@@ -180,6 +181,7 @@ module ColumnDataType
     real(r8), pointer :: smp_i          (:,:) => null() ! frozen water potential
     real(r8), pointer :: excess_ice          (:,:) => null() ! excess ground ice mass (kg/m2) (1:nlevgrnd)
     real(r8), pointer :: excess_ice_volfrac  (:,:) => null() ! excess ice volumetric fraction (0 to 1) (1:nlevgrnd)
+    integer,  pointer :: excess_ice_prescribed (:) => null() ! 1 after one-time surface prescription; otherwise 0
     real(r8), pointer :: h2osfc_p          (:) => null() ! h2osfc from previous timestep (kg/m2)
     real(r8), pointer :: degradation_index         (:) => null() ! current polygon degradation index (0 to 1)
     real(r8), pointer :: degradation_index_initial (:) => null() ! surface DI at transient initialization (0 to 1)
@@ -1487,8 +1489,9 @@ contains
       allocate(this%iwp_subsidence     (begc:endc))                   ; this%iwp_subsidence   (:) = spval
       allocate(this%excess_ice         (begc:endc,1:nlevgrnd))        ; this%excess_ice     (:,:) = spval
       allocate(this%excess_ice_volfrac (begc:endc,1:nlevgrnd))        ; this%excess_ice_volfrac(:,:) = spval
-      allocate(this%degradation_index  (begc:endc))                   ; this%degradation_index(:) = spval
-      allocate(this%degradation_index_initial (begc:endc))            ; this%degradation_index_initial(:) = spval
+      allocate(this%excess_ice_prescribed(begc:endc))                 ; this%excess_ice_prescribed(:) = 0
+      allocate(this%degradation_index         (begc:endc)) ; this%degradation_index(:) = spval
+      allocate(this%degradation_index_initial (begc:endc)) ; this%degradation_index_initial(:) = spval
     end if
 
     !-----------------------------------------------------------------------
@@ -1532,7 +1535,8 @@ contains
       this%iwp_microrel(begc:endc)      = spval
       this%excess_ice(begc:endc,:)      = 0._r8 ! specify as zero to avoid any excess ice in non-polygonal tundra cells
       this%excess_ice_volfrac(begc:endc,:) = 0._r8
-      this%degradation_index(begc:endc) = spval
+      this%excess_ice_prescribed(begc:endc) = 0
+      this%degradation_index(begc:endc)         = spval
       this%degradation_index_initial(begc:endc) = spval
  
       ! History output for excess ice mass per layer (for debugging)
@@ -1903,7 +1907,9 @@ contains
          ! ice maps.
          nlevbed = col_pp%nlevbed(c)
          this%excess_ice_volfrac(c,:) = 0._r8
-         this%excess_ice_volfrac(c,1:nlevbed) = 0.36_r8
+         if (trim(excess_ice_init_mode) == 'legacy_constant') then
+            this%excess_ice_volfrac(c,1:nlevbed) = 0.36_r8
+         end if
 
          ! Convert to mass (kg/m2), using reference (mineral soil) layer
          ! thickness.
@@ -1911,6 +1917,7 @@ contains
             this%excess_ice(c,j) = this%excess_ice_volfrac(c,j) * col_pp%dz_ref(c,j) * denice
          end do
 
+         this%excess_ice_prescribed(c) = 0
        end if
     end do
 
@@ -2029,6 +2036,15 @@ contains
          interpinic_flag='interp', readvar=readvar, data=this%h2osoi_ice)
 
     if (use_polygonal_tundra) then
+      call restartvar(ncid=ncid, flag=flag, varname='EXCESS_ICE_PRESCRIBED', xtype=ncd_int, &
+           dim1name='column', &
+           long_name='one-time mapped excess-ice prescription has been applied', &
+           units='0_or_1', interpinic_flag='interp', readvar=readvar, &
+           data=this%excess_ice_prescribed)
+      if (flag == 'read' .and. .not. readvar) then
+         this%excess_ice_prescribed(bounds%begc:bounds%endc) = 0
+      end if
+
       ! Write/read volumetric fraction with new name
       call restartvar(ncid=ncid, flag=flag, varname='EXCESS_ICE_FRAC', xtype=ncd_double, &
            dim1name='column', dim2name='levgrnd', switchdim=.true., &

@@ -437,6 +437,10 @@ module elm_varctl
   logical, public :: unified_polygonal_tundra = .false.
   logical, public :: prohibit_subsidence  = .false.
   logical, public :: use_arctic_init      = .false.
+  character(len=32), public :: excess_ice_init_mode = 'legacy_constant'
+  real(r8), public :: prescribed_excess_ice_buffer = 0.05_r8
+  real(r8), public :: prescribed_excess_ice_bottom = 5.0_r8
+  integer, public :: prescribed_excess_ice_year = 1850
   character(len=32), public :: soil_thermal_conductivity_model = 'farouki'  ! Soil thermal conductivity model: 'farouki' (default) or 'balland_and_arp'
 
   !----------------------------------------------------------

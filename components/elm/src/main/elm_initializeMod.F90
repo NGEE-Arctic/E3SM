@@ -87,7 +87,7 @@ contains
     use initGridCellsMod          , only: initGridCells, initGhostGridCells
     use CH4varcon                 , only: CH4conrd
     use UrbanParamsType           , only: UrbanInput
-    use surfrdMod                 , only: surfrd_get_grid_conn, surfrd_topounit_data
+    use surfrdMod                 , only: surfrd_get_grid_conn, surfrd_topounit_data, surfrd_excess_ice_data
     use elm_varctl                , only: lateral_connectivity, domain_decomp_type
     use decompInitMod             , only: decompInit_lnd_using_gp, decompInit_ghosts
     use decompInitMod             , only: decompInit_lnd_simple
@@ -385,6 +385,10 @@ contains
 
     ! Initialize the gridcell data types
     call grc_pp%Init (bounds_proc%begg_all, bounds_proc%endg_all)
+
+    ! Read the mapped excess-ice fraction only after its gridcell destination
+    ! has been allocated. This is a no-op unless surface_transient is selected.
+    call surfrd_excess_ice_data(ldomain, fsurdat)
 
     ! Read topounit information from fsurdat
     if (has_topounit) then

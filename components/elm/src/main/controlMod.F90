@@ -113,7 +113,9 @@ module controlMod
                         use_snicar_frc, use_snicar_ad, use_firn_percolation_and_compaction, &
                         use_extrasnowlayers, use_T_rho_dependent_snowthk, &
                         use_vancouver, use_mexicocity, use_noio, use_finetop_rad, &
-                        soil_thermal_conductivity_model
+                        soil_thermal_conductivity_model, excess_ice_init_mode, &
+                        prescribed_excess_ice_buffer, prescribed_excess_ice_bottom, &
+                        prescribed_excess_ice_year
   !
   ! !PUBLIC TYPES:
   implicit none
@@ -424,7 +426,9 @@ contains
 
    ! NGEE Arctic options
    namelist /elm_inparm/ &
-         use_polygonal_tundra, unified_polygonal_tundra, use_arctic_init, soil_thermal_conductivity_model
+         use_polygonal_tundra, unified_polygonal_tundra, use_arctic_init, soil_thermal_conductivity_model, &
+         excess_ice_init_mode, prescribed_excess_ice_buffer, prescribed_excess_ice_bottom, &
+         prescribed_excess_ice_year
     ! ----------------------------------------------------------------------
     ! Default values
     ! ----------------------------------------------------------------------
@@ -489,6 +493,27 @@ contains
        ! ----------------------------------------------------------------------
 
        call set_timemgr_init( dtime_in=dtime )
+
+       select case (trim(excess_ice_init_mode))
+       case ('legacy_constant', 'surface_transient', 'none')
+          continue
+       case default
+          call endrun(msg='ERROR: excess_ice_init_mode must be legacy_constant, '// &
+               'surface_transient, or none'//errMsg(__FILE__, __LINE__))
+       end select
+
+       if (trim(excess_ice_init_mode) == 'surface_transient' .and. &
+           .not. use_polygonal_tundra) then
+          call endrun(msg='ERROR: surface_transient excess ice requires '// &
+               'use_polygonal_tundra=.true.'//errMsg(__FILE__, __LINE__))
+       end if
+
+       if (prescribed_excess_ice_buffer < 0._r8 .or. &
+           prescribed_excess_ice_bottom <= 0._r8 .or. &
+           prescribed_excess_ice_year <= 0) then
+          call endrun(msg='ERROR: invalid prescribed excess-ice depth/year control'// &
+               errMsg(__FILE__, __LINE__))
+       end if
 
        if (urban_traffic) then
           write(iulog,*)'Urban traffic fluxes are not implemented currently'
@@ -1136,6 +1161,10 @@ contains
     call mpi_bcast (unified_polygonal_tundra, 1, MPI_LOGICAL, 0, mpicom, ier)
     call mpi_bcast (use_arctic_init, 1, MPI_LOGICAL, 0, mpicom, ier)
     call mpi_bcast (soil_thermal_conductivity_model, len(soil_thermal_conductivity_model), MPI_CHARACTER, 0, mpicom, ier)
+    call mpi_bcast (excess_ice_init_mode, len(excess_ice_init_mode), MPI_CHARACTER, 0, mpicom, ier)
+    call mpi_bcast (prescribed_excess_ice_buffer, 1, MPI_REAL8, 0, mpicom, ier)
+    call mpi_bcast (prescribed_excess_ice_bottom, 1, MPI_REAL8, 0, mpicom, ier)
+    call mpi_bcast (prescribed_excess_ice_year, 1, MPI_INTEGER, 0, mpicom, ier)
 
   end subroutine control_spmd
 
@@ -1457,6 +1486,12 @@ contains
     if (use_polygonal_tundra) write(iulog, *) '    use_polygonal_tundra    =', use_polygonal_tundra
     if (use_arctic_init) write(iulog, *)      '    use_arctic_init         =', use_arctic_init
     write(iulog, *) '    soil_thermal_conductivity_model =', trim(soil_thermal_conductivity_model)
+    if (use_polygonal_tundra) then
+       write(iulog, *) '    excess_ice_init_mode          =', trim(excess_ice_init_mode)
+       write(iulog, *) '    prescribed_excess_ice_buffer =', prescribed_excess_ice_buffer
+       write(iulog, *) '    prescribed_excess_ice_bottom =', prescribed_excess_ice_bottom
+       write(iulog, *) '    prescribed_excess_ice_year   =', prescribed_excess_ice_year
+    end if
 
   end subroutine control_print
 
