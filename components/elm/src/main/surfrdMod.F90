@@ -11,6 +11,7 @@ module surfrdMod
   use abortutils      , only : endrun
   use elm_varpar      , only : numpft, numcft
   use landunit_varcon , only : numurbl, max_lunit, max_non_poly_lunit
+  use landunit_varcon , only : degradation_index_surface
   use elm_varcon      , only : grlnd
   use elm_varctl      , only : iulog, scmlat, scmlon, single_column, firrig_data
   use elm_varctl      , only : create_glacier_mec_landunit
@@ -37,7 +38,6 @@ module surfrdMod
   public :: surfrd_topounit_data ! Read topounit physical properties
   public :: surfrd_get_topo_for_solar_rad    ! Read topography dataset for TOP solar radiation parameterization
   public :: surfrd_finetop_data  ! Read topography dataset for fineTOP parameterization
-  public :: degradation_index_surface ! Surface degradation state (gridcell, topounit)
   !
   ! !PRIVATE MEMBER FUNCTIONS:
   private :: surfrd_special             ! Read the special landunits
@@ -50,7 +50,6 @@ module surfrdMod
   ! !PRIVATE DATA MEMBERS:
   ! default multiplication factor for epsilon for error checks
   real(r8), private, parameter :: eps_fact = 2._r8
-  real(r8), pointer :: degradation_index_surface(:,:) => null()
   !-----------------------------------------------------------------------
 
 contains
@@ -1068,16 +1067,11 @@ contains
     ! Determine weight arrays for non-dynamic landuse mode
     !
     ! !USES:
-    use elm_varctl      , only : create_crop_landunit, use_fates, use_polygonal_tundra
+    use elm_varctl      , only : create_crop_landunit, use_fates, use_polygonal_tundra, unified_polygonal_tundra
     use elm_varctl      , only : irrigate
     use elm_varpar      , only : surfpft_lb, surfpft_ub, surfpft_size, cft_lb, cft_ub, cft_size
     use elm_varpar      , only : crop_prog
     use elm_varsur      , only : wt_lunit, wt_nat_patch, wt_cft, fert_cft, fert_p_cft, wt_polygon
-    use ColumnDataType  , only : col_ws ! temporary!
-    use GridCellType    , only : grc_pp
-    use TopounitType    , only : top_pp
-    use LandUnitType    , only : lun_pp
-    use ColumnType      , only : col_pp
     use landunit_varcon , only : istsoil, istcrop, istpolygon, ipolygon
     use, intrinsic      :: ieee_arithmetic, only : ieee_is_finite
     use pftvarcon       , only : nc3crop, nc3irrig, npcropmin
@@ -1096,7 +1090,7 @@ contains
     integer          ,intent(in)    :: ntpu(:)
     !
     ! !LOCAL VARIABLES:
-    integer  :: nl, t, c, l, g                 ! indices
+    integer  :: nl, t                          ! indices
     integer  :: dimid,varid                    ! netCDF id's
     integer  :: ier                            ! error status	
     integer  :: cftsize                        ! size of CFT's

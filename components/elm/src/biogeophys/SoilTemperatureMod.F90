@@ -1420,11 +1420,12 @@ contains
     ! !USES:
       !$acc routine seq
     use elm_varpar       , only : nlevsno, nlevgrnd,nlevurb
-    use elm_varctl       , only : iulog, use_polygonal_tundra
+    use elm_varctl       , only : iulog, use_polygonal_tundra, prohibit_subsidence
     use elm_varcon       , only : tfrz, hfus, grav, denice
-    use elm_time_manager , only : get_curr_date
     use column_varcon    , only : icol_roof, icol_sunwall, icol_shadewall, icol_road_perv
     use landunit_varcon  , only : istsoil, istcrop, istice_mec,istice
+    use landunit_varcon  , only : polygon_degradation_from_subsidence
+    use landunit_varcon  , only : polygon_microtopography_from_di
     use ExcessIceMod     , only : recompute_layer_geometry
     !
     ! !ARGUMENTS:
@@ -1450,7 +1451,7 @@ contains
     real(r8) :: propor                             !proportionality constant (-)
     real(r8) :: wexice0(bounds%begc:bounds%endc,-nlevsno+1:nlevgrnd) ! initial excess ice (kg/m2)
     real(r8) :: xm2(bounds%begc:bounds%endc,-nlevsno+1:nlevgrnd)     ! excess melt for excess ice (kg/m2)
-    integer  :: year, mon, day, sec                ! for subsidence tracking since 1989
+    real(r8) :: gamma                              ! v_ex / r_x for unified polygon microtopography
     
     !-----------------------------------------------------------------------
     call t_startf('PhaseChangebeta')
@@ -1474,6 +1475,10 @@ contains
          excess_ice       =>    col_ws%excess_ice      , & ! InOut:  [real(r8) (:,:) ] excess ice (kg/m2)
          iwp_subsidence   =>    col_ws%iwp_subsidence  , & ! InOut:  [real(r8) (:)   ] cumulative subsidence (m)
          degradation_index=>    col_ws%degradation_index, & ! InOut:  [real(r8) (:)   ] degradation index (0 to 1)
+         degradation_index_initial=> col_ws%degradation_index_initial, & ! Input: surface DI at transient initialization
+         iwp_microrel     =>    col_ws%iwp_microrel    , & ! InOut: polygon relief scale r_x (m)
+         iwp_exclvol      =>    col_ws%iwp_exclvol     , & ! InOut: polygon excluded volume v_ex (m)
+         iwp_ddep         =>    col_ws%iwp_ddep        , & ! InOut: polygon depression depth (m)
 
          qflx_snow_melt   =>    col_wf%qflx_snow_melt   , & ! Output: [real(r8) (:)   ] net snow melt
          qflx_snofrz_lyr  =>    col_wf%qflx_snofrz_lyr  , & ! Output: [real(r8) (:,:) ] snow freezing rate (positive definite) (col,lyr) [kg m-2 s-1]
@@ -1910,8 +1915,7 @@ contains
       end do
       
       ! Calculate excess ice energy flux (following snow melt pattern)
-      ! and update cumulative subsidence since 1989
-      call get_curr_date(year, mon, day, sec)
+      ! update cumulative subsidence, and advance the degradation state.
       
       do fc = 1,num_nolakec
          c = filter_nolakec(fc)
@@ -1926,12 +1930,13 @@ contains
                do j = 1, nlevgrnd
                   eflx_exice_melt(c) = eflx_exice_melt(c) + qflx_exice_melt_lyr(c,j) * hfus
 
-                  ! Update cumulative subsidence since 1989
+                  ! Update cumulative subsidence from excess-ice volume loss.
+                  ! Count loss throughout the transient
                   ! (volume change = mass / density)
-                  if (year >= 1989 .and. wexice0(c,j) > excess_ice(c,j)) then
+                  if (.not. prohibit_subsidence .and. &
+                      wexice0(c,j) > excess_ice(c,j)) then
                      iwp_subsidence(c) = iwp_subsidence(c) + &
                                          (wexice0(c,j) - excess_ice(c,j)) / denice
-
                   end if
                end do
 
@@ -1940,8 +1945,12 @@ contains
                ! calibration endpoint, not a physical subsidence limit.
                iwp_subsidence(c) = min(iwp_subsidence(c), 0.4_r8)
 
-               ! update degradation index
-               degradation_index(c) = iwp_subsidence(c) / 0.4_r8
+               ! Advance from the surface-file baseline rather than replacing
+               ! it with a zero-based subsidence diagnostic.
+               degradation_index(c) = polygon_degradation_from_subsidence( &
+                    degradation_index_initial(c), iwp_subsidence(c))
+               call polygon_microtopography_from_di(degradation_index(c), &
+                    iwp_microrel(c), gamma, iwp_exclvol(c), iwp_ddep(c))
             end if
          end if
       end do

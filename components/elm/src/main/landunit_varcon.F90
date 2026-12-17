@@ -6,6 +6,7 @@ module landunit_varcon
   !
   ! !USES:
 #include "shr_assert.h"
+    use shr_kind_mod, only : r8 => shr_kind_r8
     use elm_varctl, only : use_polygonal_tundra, unified_polygonal_tundra
   !
   !
@@ -47,6 +48,18 @@ module landunit_varcon
   integer, parameter, public                   :: polygon_name_length = 40  ! max length of landunit names
   character(len=polygon_name_length), public   :: polygon_names(max_polygon)! name of each landunit type
 
+  ! Unified-polygon LCP-to-HCP endmembers. Relief and excluded volume evolve
+  ! together: gamma(DI) = v_ex(DI)/r_x(DI) = 1/2 + DI/6.
+  real(r8), parameter, public :: polygon_lcp_relief = 0.3_r8
+  real(r8), parameter, public :: polygon_hcp_relief = 0.6_r8
+  real(r8), parameter, public :: degradation_subsidence_scale = 0.4_r8
+  real(r8), parameter, public :: polygon_lcp_depression_depth = 0.15_r8
+  real(r8), parameter, public :: polygon_hcp_depression_depth = 0.05_r8
+
+  ! Surface-file DI retained until the gridcell/topounit hierarchy can be
+  ! mapped onto allocated polygon columns.
+  real(r8), pointer, public :: degradation_index_surface(:,:) => null()
+
 
   ! parameters that depend on the above constants
 
@@ -56,6 +69,8 @@ module landunit_varcon
   ! !PUBLIC MEMBER FUNCTIONS:
   public :: landunit_varcon_init  ! initialize constants in this module
   public :: landunit_is_special   ! returns true if this is a special landunit
+  public :: polygon_degradation_from_subsidence
+  public :: polygon_microtopography_from_di
   
   !
   ! !PRIVATE MEMBER FUNCTIONS:
@@ -65,6 +80,42 @@ module landunit_varcon
 !-----------------------------------------------------------------------
 
 contains
+
+  !-----------------------------------------------------------------------
+  pure function polygon_degradation_from_subsidence(di_initial, subsidence) result(di)
+    !$acc routine seq
+    ! Current degradation state. DI at transient initialization comes from
+    ! the surface dataset; subsequent excess-ice-loss subsidence advances it.
+    real(r8), intent(in) :: di_initial
+    real(r8), intent(in) :: subsidence
+    real(r8)             :: di
+
+    di = min(1._r8, max(0._r8, di_initial + &
+         max(0._r8, subsidence) / degradation_subsidence_scale))
+  end function polygon_degradation_from_subsidence
+
+  !-----------------------------------------------------------------------
+  pure subroutine polygon_microtopography_from_di(di, r_x, gamma, v_ex, d_dep)
+    !$acc routine seq
+    !   r_x   = 0.3 + 0.3*DI m
+    !   gamma = 0.5 + DI/6
+    !   v_ex  = r_x*gamma (0.15 m at DI=0; 0.4 m at DI=1)
+    !   d_dep = 0.15 - 0.10*DI m
+    real(r8), intent(in)  :: di
+    real(r8), intent(out) :: r_x
+    real(r8), intent(out) :: gamma
+    real(r8), intent(out) :: v_ex
+    real(r8), intent(out) :: d_dep
+    real(r8)              :: di_bounded
+
+    di_bounded = min(1._r8, max(0._r8, di))
+    r_x   = polygon_lcp_relief + di_bounded * &
+         (polygon_hcp_relief - polygon_lcp_relief)
+    gamma = 0.5_r8 + di_bounded / 6._r8
+    v_ex  = r_x * gamma
+    d_dep = polygon_lcp_depression_depth + di_bounded * &
+         (polygon_hcp_depression_depth - polygon_lcp_depression_depth)
+  end subroutine polygon_microtopography_from_di
   
   !-----------------------------------------------------------------------
   subroutine landunit_varcon_init()

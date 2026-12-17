@@ -19,6 +19,7 @@ module ActiveLayerMod
   use ColumnType      , only : col_pp
   use ColumnDataType  , only : col_es, col_ws
   use LandunitType    , only : lun_pp
+  use landunit_varcon , only : polygon_microtopography_from_di
   !
   implicit none
   save
@@ -72,6 +73,7 @@ contains
     integer  :: k_frz                                   ! index of first nonfrozen soil layer
     logical  :: found_thawlayer                         ! used to break loop when first unfrozen layer reached
     real(r8) :: t1, t2, z1, z2                          ! temporary variables
+    real(r8) :: gamma                                    ! v_ex / r_x for unified polygon microtopography
     !-----------------------------------------------------------------------
 
     associate(                                                                &
@@ -90,7 +92,6 @@ contains
          rmax                 =>    col_ws%iwp_microrel                  ,      & ! Output:  [real(r8) (:)   ]  ice wedge polygon microtopographic relief (m)
          vexc                 =>    col_ws%iwp_exclvol                   ,      & ! Output:  [real(r8) (:)   ]  ice wedge polygon excluded volume (m)
          ddep                 =>    col_ws%iwp_ddep                      ,      & ! Output:  [real(r8) (:)   ]  ice wedge polygon depression depth (m)
-         subsidence           =>    col_ws%iwp_subsidence                ,      & ! Input/output:[real(r8)(:)]  ice wedge polygon subsidence (m)
          degradation_index    =>    col_ws%degradation_index                    & ! Input/output:[real(r8)(:)]  degradation index (0 to 1) based on cumulative subsidence
          )
 
@@ -184,10 +185,8 @@ contains
 
            ! update ice wedge polygon microtopographic parameters if in polygonal ground
            if (lun_pp%ispolygon(col_pp%landunit(c))) then
-             rmax(c) = 0.4_r8
-             vexc(c) = 0.2_r8
-             ! RPF - what to do with the microtopography parameters here?
-             ddep(c) = min(0.05_r8, 0.01_r8 + 0.1_r8*subsidence(c))
+             call polygon_microtopography_from_di(degradation_index(c), &
+                  rmax(c), gamma, vexc(c), ddep(c))
            endif
          endif
        end do

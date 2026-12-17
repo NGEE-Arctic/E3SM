@@ -181,11 +181,13 @@ module ColumnDataType
     real(r8), pointer :: excess_ice          (:,:) => null() ! excess ground ice mass (kg/m2) (1:nlevgrnd)
     real(r8), pointer :: excess_ice_volfrac  (:,:) => null() ! excess ice volumetric fraction (0 to 1) (1:nlevgrnd)
     real(r8), pointer :: h2osfc_p          (:) => null() ! h2osfc from previous timestep (kg/m2)
-    real(r8), pointer :: degradation_index (:) => null() ! polygon degredation index (0 to 1)
+    real(r8), pointer :: degradation_index         (:) => null() ! current polygon degradation index (0 to 1)
+    real(r8), pointer :: degradation_index_initial (:) => null() ! surface DI at transient initialization (0 to 1)
 
   contains
     procedure, public :: Init    => col_ws_init
     procedure, public :: Restart => col_ws_restart
+    procedure, public :: ResetDegradationFromSurface => col_ws_reset_degradation_from_surface
     procedure, public :: Clean   => col_ws_clean
   end type column_water_state
 
@@ -1485,7 +1487,8 @@ contains
       allocate(this%iwp_subsidence     (begc:endc))                   ; this%iwp_subsidence   (:) = spval
       allocate(this%excess_ice         (begc:endc,1:nlevgrnd))        ; this%excess_ice     (:,:) = spval
       allocate(this%excess_ice_volfrac (begc:endc,1:nlevgrnd))        ; this%excess_ice_volfrac(:,:) = spval
-      allocate(this%degradation_index  (begc:endc))                ; this%degradation_index(:) = spval  
+      allocate(this%degradation_index  (begc:endc))                   ; this%degradation_index(:) = spval
+      allocate(this%degradation_index_initial (begc:endc))            ; this%degradation_index_initial(:) = spval
     end if
 
     !-----------------------------------------------------------------------
@@ -1530,15 +1533,17 @@ contains
       this%excess_ice(begc:endc,:)      = 0._r8 ! specify as zero to avoid any excess ice in non-polygonal tundra cells
       this%excess_ice_volfrac(begc:endc,:) = 0._r8
       this%degradation_index(begc:endc) = spval
+      this%degradation_index_initial(begc:endc) = spval
  
       ! History output for excess ice mass per layer (for debugging)
       call hist_addfld2d (fname='EXCESS_ICE', units='kg/m2', type2d='levgrnd', &
            avgflag='A', long_name='excess ground ice mass per layer', &
            ptr_col=this%excess_ice, l2g_scale_type='veg')
       
-      ! Cumulative subsidence since 1989
+      ! Cumulative subsidence since transient initialization
       call hist_addfld1d (fname="SUBSIDENCE", units='m', avgflag='A', &
-            long_name='cumulative ground subsidence since 1989', ptr_col=this%iwp_subsidence)
+            long_name='cumulative ground subsidence since transient initialization', &
+            ptr_col=this%iwp_subsidence)
       call hist_addfld1d (fname="DEPRESS_DEPTH", units='m', avgflag='A', &
             long_name='microtopographic depression depth (m)', ptr_col=this%iwp_ddep)
       call hist_addfld1d (fname="EXCLUDED_VOL", units='m', avgflag='A', &
@@ -1548,6 +1553,9 @@ contains
             long_name='microtopographic relief (m)', ptr_col=this%iwp_microrel)
       call hist_addfld1d (fname="DEGRAD_INDEX", units='1', avgflag='A', &
             long_name='polygonal tundra degradation index (0-1)', ptr_col=this%degradation_index)
+      call hist_addfld1d (fname="DEGRAD_INDEX_INITIAL", units='1', avgflag='A', &
+            long_name='surface-initialized polygonal tundra degradation index (0-1)', &
+            ptr_col=this%degradation_index_initial)
     endif
     !/polygonal tundra
 
@@ -1903,19 +1911,57 @@ contains
             this%excess_ice(c,j) = this%excess_ice_volfrac(c,j) * col_pp%dz_ref(c,j) * denice
          end do
 
-         this%iwp_subsidence(c) = 0._r8
-         
-         ! set initial microtopographic parameters
-         ! set as low-cen polygon for now
-         ! THIS NEEDS TO BE REVISITED!
-         this%iwp_microrel(c) = 0.4_r8
-         this%iwp_exclvol(c) = 0.2_r8
-         this%iwp_ddep(c) = 0.15_r8
-
        end if
     end do
 
+    ! Map the surface-file degradation state onto the constructed polygon
+    ! columns. This also initializes internally consistent microtopography.
+    if (use_polygonal_tundra) then
+       call this%ResetDegradationFromSurface(begc, endc, reset_subsidence=.true.)
+    end if
+
   end subroutine col_ws_init
+
+  !------------------------------------------------------------------------
+  subroutine col_ws_reset_degradation_from_surface(this, begc, endc, reset_subsidence)
+    ! Map gridcell/topounit DEGRADATION_INDEX from the surface dataset to
+    ! polygon columns. This is used for cold starts and startup runs with a
+    ! finidat file (including the transient following spinup).
+    use landunit_varcon , only : degradation_index_surface
+    use landunit_varcon , only : polygon_microtopography_from_di
+    class(column_water_state) :: this
+    integer, intent(in)        :: begc, endc
+    logical, intent(in)        :: reset_subsidence
+    integer                    :: c, g, l, t
+    real(r8)                   :: gamma
+
+    if (.not. associated(degradation_index_surface)) then
+       call endrun(msg='ERROR: DEGRADATION_INDEX surface state is not allocated'// &
+            errMsg(__FILE__, __LINE__))
+    end if
+
+    do c = begc, endc
+       l = col_pp%landunit(c)
+       if (lun_pp%ispolygon(l)) then
+          g = col_pp%gridcell(c)
+          t = col_pp%topounit(c) - grc_pp%topi(g) + 1
+          this%degradation_index_initial(c) = min(1._r8, max(0._r8, &
+               degradation_index_surface(g,t)))
+          this%degradation_index(c) = this%degradation_index_initial(c)
+          if (reset_subsidence) this%iwp_subsidence(c) = 0._r8
+          call polygon_microtopography_from_di(this%degradation_index(c), &
+               this%iwp_microrel(c), gamma, this%iwp_exclvol(c), &
+               this%iwp_ddep(c))
+       else
+          this%degradation_index_initial(c) = 0._r8
+          this%degradation_index(c) = 0._r8
+          this%iwp_subsidence(c) = 0._r8
+          this%iwp_microrel(c) = 0._r8
+          this%iwp_exclvol(c) = 0._r8
+          this%iwp_ddep(c) = 0._r8
+       end if
+    end do
+  end subroutine col_ws_reset_degradation_from_surface
 
   !------------------------------------------------------------------------
   subroutine col_ws_restart(this, bounds, ncid, flag, watsat_input)
@@ -1925,6 +1971,10 @@ contains
     !
     ! !USES:
     use elm_varctl, only : use_lake_wat_storage, do_budgets
+    use elm_varctl, only : nsrest, nsrStartup, finidat
+    use landunit_varcon, only : polygon_degradation_from_subsidence
+    use landunit_varcon, only : polygon_microtopography_from_di
+    use landunit_varcon, only : degradation_subsidence_scale
     !
     ! !ARGUMENTS:
     class(column_water_state) :: this
@@ -1935,10 +1985,14 @@ contains
     !
     ! !LOCAL VARIABLES:
     logical :: readvar      ! determine if variable is on initial file
+    logical :: readvar_subsidence
+    logical :: readvar_di
+    logical :: readvar_di_initial
     integer :: c,l,j,nlevs  ! indices
     real(r8):: maxwatsat    ! maximum porosity
     real(r8):: excess       ! excess volumetric soil water
     real(r8):: totwat       ! total soil water (mm)
+    real(r8):: gamma        ! v_ex / r_x for unified polygon microtopography
     !-----------------------------------------------------------------------
 
     call restartvar(ncid=ncid, flag=flag, varname='H2OSFC', xtype=ncd_double,  &
@@ -2022,11 +2076,11 @@ contains
           end do
       end if
       
-      ! SUBSIDENCE - cumulative tracking since 1989
+      ! Cumulative subsidence since the current transient was initialized.
       call restartvar(ncid=ncid, flag=flag, varname='SUBSIDENCE', xtype=ncd_double, &
            dim1name='column', &
-           long_name='cumulative ground subsidence since 1989', units='m', &
-           interpinic_flag='interp', readvar=readvar, data=this%iwp_subsidence)
+           long_name='cumulative ground subsidence since transient initialization', units='m', &
+           interpinic_flag='interp', readvar=readvar_subsidence, data=this%iwp_subsidence)
       call restartvar(ncid=ncid, flag=flag, varname='DEPRESS_DEPTH', xtype=ncd_double, &
            dim1name='column', &
            long_name='microtopographic depression depth', units='m', &
@@ -2042,7 +2096,57 @@ contains
       call restartvar(ncid=ncid, flag=flag, varname='DEGRAD_INDEX', xtype=ncd_double, &
             dim1name='column', &
             long_name='polygonal tundra degradation index (0-1)', units='1', &
-            interpinic_flag='interp', readvar=readvar, data=this%degradation_index)
+            interpinic_flag='interp', readvar=readvar_di, data=this%degradation_index)
+      call restartvar(ncid=ncid, flag=flag, varname='DEGRAD_INDEX_INITIAL', xtype=ncd_double, &
+            dim1name='column', &
+            long_name='surface-initialized polygonal tundra degradation index (0-1)', units='1', &
+            interpinic_flag='interp', readvar=readvar_di_initial, &
+            data=this%degradation_index_initial)
+
+      if (flag == 'read') then
+         if (nsrest == nsrStartup .and. finidat /= ' ') then
+            ! A startup run using finidat is the spinup-to-transient handoff.
+            ! Hydrologic/thermal state comes from finidat, but degradation
+            ! state begins from the current surface dataset by design.
+            call this%ResetDegradationFromSurface(bounds%begc, bounds%endc, &
+                 reset_subsidence=.true.)
+            if (masterproc) write(iulog,*) &
+                 'Initialized polygon DI from surface dataset for transient startup.'
+         else
+            ! Continuation and branch runs preserve prognostic state. Support
+            ! older restart files that lack the new baseline field.
+            do c = bounds%begc, bounds%endc
+               l = col_pp%landunit(c)
+               if (lun_pp%ispolygon(l)) then
+                  if (.not. readvar_subsidence) this%iwp_subsidence(c) = 0._r8
+                  this%iwp_subsidence(c) = max(0._r8, this%iwp_subsidence(c))
+
+                  if (.not. readvar_di_initial) then
+                     if (readvar_di) then
+                        this%degradation_index_initial(c) = min(1._r8, max(0._r8, &
+                             this%degradation_index(c) - this%iwp_subsidence(c) / &
+                             degradation_subsidence_scale))
+                     else
+                        this%degradation_index_initial(c) = 0._r8
+                     end if
+                  end if
+
+                  this%degradation_index_initial(c) = min(1._r8, max(0._r8, &
+                       this%degradation_index_initial(c)))
+                  if (.not. readvar_di) then
+                     this%degradation_index(c) = polygon_degradation_from_subsidence( &
+                          this%degradation_index_initial(c), this%iwp_subsidence(c))
+                  else
+                     this%degradation_index(c) = min(1._r8, max(0._r8, &
+                          this%degradation_index(c)))
+                  end if
+                  call polygon_microtopography_from_di(this%degradation_index(c), &
+                       this%iwp_microrel(c), gamma, this%iwp_exclvol(c), &
+                       this%iwp_ddep(c))
+               end if
+            end do
+         end if
+      end if
    end if
 
     call restartvar(ncid=ncid, flag=flag, varname='SOILP', xtype=ncd_double,  &
