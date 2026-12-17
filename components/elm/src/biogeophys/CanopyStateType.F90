@@ -602,7 +602,10 @@ contains
           end if
        end do
     end if
-    if (use_cn .or. use_fates) then
+    ! Surface-file excess-ice initialization needs the baseline active-layer
+    ! state in satellite-phenology configurations too (use_cn=.false. and
+    ! use_fates=.false.).
+    if (use_cn .or. use_fates .or. use_polygonal_tundra) then
        call restartvar(ncid=ncid, flag=flag, varname='altmax', xtype=ncd_double,  &
             dim1name='column', long_name='', units='m', &
             interpinic_flag='interp', readvar=readvar, data=this%altmax_col)
@@ -629,7 +632,7 @@ contains
                dim1name='column', long_name='', units='', &
                interpinic_flag='interp', readvar=readvar, data=this%altmax_ever_col)
        end if ! polygonal tundra
-    end if ! cn or fates
+    end if ! cn, fates, or polygonal tundra
     if ( use_hydrstress ) then
        call restartvar(ncid=ncid, flag=flag, varname='vegwp', xtype=ncd_double, &
             dim1name='pft', dim2name='vegwcs', switchdim=.true., &
